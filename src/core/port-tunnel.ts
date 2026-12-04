@@ -162,18 +162,24 @@ export class PortTunnelManager {
   }
 
   /** Open (or reuse) a loopback tunnel to `127.0.0.1:<containerPort>` inside the run container. */
-  async open(runId: string, containerName: string, rawPort: number): Promise<TunnelInfo> {
+  async open(runId: string, containerName: string, rawPort: number, rawLocalPort?: number): Promise<TunnelInfo> {
     if (this.stopped) throw new Error('PortTunnelManager is stopped');
     const containerPort = validateTunnelPort(rawPort);
+    const requestedLocalPort = rawLocalPort !== undefined ? validateTunnelPort(rawLocalPort) : 0;
     const k = this.key(runId, containerPort);
 
     const existing = this.tunnels.get(k);
-    if (existing) return existing.info;
+    if (existing) {
+      if (!requestedLocalPort || existing.info.local_port === requestedLocalPort) {
+        return existing.info;
+      }
+      await this.close(runId, containerPort);
+    }
 
     const pending = this.inFlight.get(k);
     if (pending) return pending;
 
-    const promise = this.startTunnel(k, runId, containerName, containerPort).finally(() => {
+    const promise = this.startTunnel(k, runId, containerName, containerPort, requestedLocalPort).finally(() => {
       this.inFlight.delete(k);
     });
     this.inFlight.set(k, promise);
@@ -185,6 +191,7 @@ export class PortTunnelManager {
     runId: string,
     containerName: string,
     containerPort: number,
+    requestedLocalPort: number,
   ): Promise<TunnelInfo> {
     const conns = new Map<number, net.Socket>();
     let nextId = 1;
@@ -210,13 +217,22 @@ export class PortTunnelManager {
       sock.on('error', () => sock.destroy());
     });
 
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        server.off('error', reject);
-        resolve();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(requestedLocalPort, '127.0.0.1', () => {
+          server.off('error', reject);
+          resolve();
+        });
       });
-    });
+    } catch (err: unknown) {
+      try { child.kill(); } catch {}
+      const code = (err as { code?: string }).code;
+      if (code === 'EADDRINUSE' && requestedLocalPort > 0) {
+        throw new Error(`El puerto local ${requestedLocalPort} ya está ocupado en 127.0.0.1`);
+      }
+      throw err;
+    }
 
     const addr = server.address() as net.AddressInfo;
     const localPort = addr.port;

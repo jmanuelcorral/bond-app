@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { DockerClient } from '../runner/docker-client.ts';
 
 export const ARTIFACTS_DIR = '/workspace/artifacts';
-export const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024; // 25 MiB per file via docker exec
+export const MAX_ARTIFACT_BYTES = 100 * 1024 * 1024; // 100 MiB per file via docker exec
 
 export interface ArtifactEntry {
   path: string;

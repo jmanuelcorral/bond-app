@@ -840,7 +840,10 @@ export function createServer(orchestrator: Orchestrator, hooks: ServerHooks = {}
           }
           if (method === 'POST') {
             const body = await readJson(4 * 1024);
-            sendJson(200, await orchestrator.openTunnel(runId, Number(body?.port)));
+            const localPort = body?.local_port !== undefined && body?.local_port !== null && String(body.local_port).trim() !== ''
+              ? Number(body.local_port)
+              : undefined;
+            sendJson(200, await orchestrator.openTunnel(runId, Number(body?.port), localPort));
             return;
           }
         } catch (err: unknown) {

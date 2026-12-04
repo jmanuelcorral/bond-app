@@ -1462,15 +1462,22 @@ export class Orchestrator {
     return { run, containerName: run.container_name };
   }
 
-  async openTunnel(runId: string, rawPort: number): Promise<TunnelInfo> {
+  async openTunnel(runId: string, rawPort: number, rawLocalPort?: number): Promise<TunnelInfo> {
     const { run, containerName } = this.requireArtifactContainer(runId);
     let port: number;
+    let localPort: number | undefined;
     try {
       port = validateTunnelPort(rawPort);
+      if (rawLocalPort !== undefined) localPort = validateTunnelPort(rawLocalPort);
     } catch (err: unknown) {
       throw new ValidationError((err as Error).message);
     }
-    const info = await this.portTunnels.open(runId, containerName, port);
+    let info: TunnelInfo;
+    try {
+      info = await this.portTunnels.open(runId, containerName, port, localPort);
+    } catch (err: unknown) {
+      throw new ValidationError((err as Error).message);
+    }
     this.eventBus.publish(runId, run.ticket_id, 'agent.event', {
       run_id: runId,
       event: 'tunnel.opened',
@@ -5171,7 +5178,8 @@ export class Orchestrator {
         let out: Record<string, unknown> | null;
         try {
           if (req.kind === 'preview.open') {
-            const info = await this.openTunnel(runId, Number(req.port));
+            const lp = req.local_port !== undefined && req.local_port !== null ? Number(req.local_port) : undefined;
+            const info = await this.openTunnel(runId, Number(req.port), lp);
             out = { ok: true, ...info };
           } else if (req.kind === 'preview.close') {
             const closed = await this.closeTunnel(runId, Number(req.port));
@@ -6624,15 +6632,20 @@ case "$1" in
   preview)
     CMD="preview.open"
     PORT="\${2:-}"
+    LOCAL_PORT=""
     if [ "\${2:-}" = "close" ]; then
       CMD="preview.close"
       PORT="\${3:-}"
     elif [ "\${2:-}" = "list" ]; then
       CMD="preview.list"
       PORT="0"
+    elif [ "\${3:-}" = "--same" ]; then
+      LOCAL_PORT="$PORT"
+    elif [ -n "\${3:-}" ]; then
+      LOCAL_PORT="\${3:-}"
     fi
     if [ "$CMD" != "preview.list" ] && [ -z "$PORT" ]; then
-      echo "Usage: bond-app preview <port> | bond-app preview close <port> | bond-app preview list" >&2
+      echo "Usage: bond-app preview <port> [local_port|--same] | bond-app preview close <port> | bond-app preview list" >&2
       exit 1
     fi
     PR_ENV="/var/run/bond-app/pr.env"
@@ -6644,7 +6657,7 @@ case "$1" in
     REQ_ID="$(date +%s)-$$-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \\n')"
     RES_FILE="/var/run/bond-app/pr-\${REQ_ID}.json"
     rm -f "$RES_FILE"
-    PAYLOAD=$(node -e 'process.stdout.write(Buffer.from(JSON.stringify({kind:process.argv[1],port:Number(process.argv[2]||0)})).toString("base64"))' "$CMD" "$PORT")
+    PAYLOAD=$(node -e 'const o={kind:process.argv[1],port:Number(process.argv[2]||0)};if(process.argv[3])o.local_port=Number(process.argv[3]);process.stdout.write(Buffer.from(JSON.stringify(o)).toString("base64"))' "$CMD" "$PORT" "$LOCAL_PORT")
     printf '%s %s %s\\n' "$BOND_APP_PR_TOKEN" "$REQ_ID" "$PAYLOAD" > "$FIFO"
     WAITED=0
     while [ "$WAITED" -lt 300 ]; do

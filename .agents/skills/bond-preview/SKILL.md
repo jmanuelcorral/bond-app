@@ -12,7 +12,9 @@ Los contenedores de `bond-app` no publican puertos Docker (`-p`). Para mostrar u
    - Ejemplo servidor Node/estático: `nohup npx serve -l tcp://127.0.0.1:4173 dist >/tmp/preview.log 2>&1 &`
 2. **Abre el túnel hacia el anfitrión**:
    ```sh
-   bond-app preview 5173
+   bond-app preview 5173          # puerto local automático en el host
+   bond-app preview 13000 --same  # mismo puerto en el host (1:1 -> 127.0.0.1:13000)
+   bond-app preview 5173 8080     # puerto local específico en el host (127.0.0.1:8080)
    ```
    Devuelve JSON con la URL local en el anfitrión (`{"ok":true,"url":"http://127.0.0.1:<local_port>",...}`).
    - El túnel reenvía TCP puro por `docker exec` (soporta HTTP, rutas absolutas y WebSockets/HMR).

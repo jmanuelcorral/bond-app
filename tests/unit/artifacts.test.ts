@@ -90,7 +90,7 @@ describe('artifacts core helpers', () => {
     await assert.rejects(() => readArtifact(docker, 'ctr-1', '../etc/passwd'), ArtifactValidationError);
     await assert.rejects(() => readArtifact(docker, 'ctr-1', 'escape'), ArtifactValidationError);
     await assert.rejects(() => readArtifact(docker, 'ctr-1', 'missing.txt'), ArtifactNotFoundError);
-    docker.files.set('huge.bin', Buffer.alloc(26 * 1024 * 1024));
+    docker.files.set('huge.bin', Buffer.alloc(101 * 1024 * 1024));
     await assert.rejects(() => readArtifact(docker, 'ctr-1', 'huge.bin'), ArtifactTooLargeError);
 
     const tarGz = await archiveArtifacts(docker, 'ctr-1');

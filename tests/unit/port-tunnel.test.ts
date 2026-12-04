@@ -50,6 +50,26 @@ describe('port-tunnel', () => {
       assert.equal(await mgr.close('run-1', targetPort), true);
       assert.equal(await mgr.close('run-1', targetPort), false);
       assert.equal(mgr.list('run-1').length, 0);
+
+      // Explicit localPort (e.g. 1:1 mapping): find a free loopback port first.
+      const probe = http.createServer();
+      await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+      const wantedLocal = (probe.address() as { port: number }).port;
+      await new Promise<void>((resolve) => probe.close(() => resolve()));
+
+      const exactInfo = await mgr.open('run-1', 'fake-container', targetPort, wantedLocal);
+      assert.equal(exactInfo.local_port, wantedLocal);
+      assert.equal(exactInfo.url, `http://127.0.0.1:${wantedLocal}`);
+
+      const resExact = await fetch(`${exactInfo.url}/exact`);
+      assert.equal(resExact.status, 200);
+      assert.deepEqual(await resExact.json(), { ok: true, path: '/exact' });
+
+      // Attempting to bind another tunnel to the same busy localPort fails clearly.
+      await assert.rejects(
+        () => mgr.open('run-2', 'fake-container-2', targetPort, wantedLocal),
+        /ya está ocupado/i,
+      );
     } finally {
       await mgr.closeAll();
       await new Promise<void>((resolve) => target.close(() => resolve()));

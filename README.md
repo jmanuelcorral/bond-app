@@ -1,3 +1,17 @@
+> [!IMPORTANT]
+> **bond-app se ha mudado a [bond-labs-hq/bond-orchestrator](https://github.com/bond-labs-hq/bond-orchestrator).** Este repositorio ya no se actualiza.
+>
+> - El orquestador es ahora [`@bond-labs-hq/bond-orchestrator`](https://www.npmjs.com/package/@bond-labs-hq/bond-orchestrator), con el comando `bond-orchestrator`.
+> - La interfaz ya no es herdr-app con mods: es **Bond**, la app de escritorio ([bond-labs-hq/bond-app](https://github.com/bond-labs-hq/bond-app)), que trae el tablero de serie.
+>
+> Para pasarte, ejecuta una vez (el `bond-app update` de este paquete no sabe de la mudanza):
+>
+> ```sh
+> npx -y @bond-labs-hq/bond-orchestrator@latest setup
+> ```
+>
+> Desinstala `@jmanuelcorral/bond-app` y `@jmanuelcorral/bond`, instala bond, hc y Bond, y cambia el servicio. Se conservan `~/.bond-app`, el token y los runs; la imagen del runner hay que reconstruirla desde Ajustes → Imagen.
+
 # bond-app
 
 Orquestador local de runs en hub-contenedores Docker, con herdr-app como interfaz

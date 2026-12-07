@@ -56,6 +56,7 @@ export function initDatabase(dbPath: string): DatabaseSync {
       repo_agents TEXT,
       team_engine TEXT DEFAULT 'hc',
       bondify INTEGER NOT NULL DEFAULT 1,
+      memory_gib INTEGER,
       docker INTEGER NOT NULL DEFAULT 0,
       loop_enabled INTEGER NOT NULL DEFAULT 0,
       loop_max_iterations INTEGER,
@@ -225,6 +226,11 @@ export function initDatabase(dbPath: string): DatabaseSync {
   if (!ticketCols.some((c) => c.name === 'bondify')) {
     db.exec('ALTER TABLE tickets ADD COLUMN bondify INTEGER DEFAULT 1;');
     db.exec('UPDATE tickets SET bondify = 1 WHERE bondify IS NULL;');
+  }
+  // Ticket 4ba169ec: the run container's fixed memory in whole GiB; NULL inherits the
+  // orchestrator's BOND_APP_MEMORY.
+  if (!ticketCols.some((c) => c.name === 'memory_gib')) {
+    db.exec('ALTER TABLE tickets ADD COLUMN memory_gib INTEGER;');
   }
   // Plan bond-app-ajustes-imagen P4: «Docker en el run» (privileged container + dockerd); off.
   if (!ticketCols.some((c) => c.name === 'docker')) {

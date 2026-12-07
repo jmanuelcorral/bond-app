@@ -127,6 +127,14 @@ export default class BondBoard extends View {
       return;
     }
     if (this.view === "cancel" || this.view === "deliver" || this.view === "approve" || this.view === "finish") return;
+    if (this.view === "memory") {
+      // Ticket 4ba169ec: the ticket's fixed memory; empty = inherit the orchestrator's.
+      this.memInput = InputState.new({
+        value: Number.isInteger(p.memoryGib) ? String(p.memoryGib) : "",
+        placeholder: "por defecto",
+      });
+      return;
+    }
     if (this.view === "nudge") {
       this.message = TextareaState.new({ placeholder: "qué le dices al agente (llega a su terminal)" });
       return;
@@ -165,6 +173,7 @@ export default class BondBoard extends View {
         base: InputState.new({ placeholder: "rama base (opcional: main)" }),
         budget: InputState.new({ value: "2" }),
         timeout: InputState.new({ value: "0", placeholder: "0 = sin timeout" }),
+        memory: InputState.new({ value: "", placeholder: "por defecto" }),
         loopMax: InputState.new({ value: "10", placeholder: "iteraciones" }),
       };
       // LOOP P1: «Modo loop» (hub only): off; iterations from Ajustes, or «sin límite».
@@ -541,7 +550,7 @@ export default class BondBoard extends View {
           is_hub: Boolean(this.pickedPr?.is_hub),
           hub_url: !this.pickedPr?.is_hub && this.pickedPrHub ? this.pickedPrHub : undefined,
           title: v("title"), model: modelVal, agent: this.agent, team_engine: this.team_engine,
-          budget: v("budget"), timeout: v("timeout"),
+          budget: v("budget"), timeout: v("timeout"), memory_gib: v("memory"),
           story: storyText.trim() ? storyText : this.pickedPr ? "" : undefined,
           bondify: this.bondify,
           docker: this.docker,
@@ -552,7 +561,7 @@ export default class BondBoard extends View {
         })
       : validateNewTicket({
           title: v("title"), issue: v("issue"), mode: this.mode, repo: repoUrl, repos: reposText, hub: v("hub"),
-          base: v("base"), model: modelVal, agent: this.agent, team_engine: this.team_engine, budget: v("budget"), timeout: v("timeout"),
+          base: v("base"), model: modelVal, agent: this.agent, team_engine: this.team_engine, budget: v("budget"), timeout: v("timeout"), memory_gib: v("memory"),
           // Desmarcado con issue que trae cuerpo = story "" explícita (el agente arranca sin
           // historia); sin issue o sin cuerpo = undefined (comportamiento heredado).
           // The story is what the box holds: emptied on purpose with an issue = "" (the agent
@@ -744,6 +753,73 @@ export default class BondBoard extends View {
     exec("xdg-open", [card.prUrl]).catch(() => {
       notify({ title: `PR #${card.prNumber}`, body: card.prUrl, level: "info" });
     });
+  }
+
+  // Ticket 4ba169ec: change the ticket's container memory (menu «⋯» on the card).
+  openMemory(card) {
+    openOverlay({
+      mod: "bond-board", kind: "dialog", modal: true, width: 480,
+      props: {
+        view: "memory", ticketId: card.id, title: card.title,
+        memoryGib: card.memoryGib ?? null, isLive: Boolean(card.isLive), containerName: card.containerName ?? null,
+      },
+    });
+  }
+
+  saveMemory(cx, p) {
+    if (this.busy) return;
+    const text = String(this.memInput.value() ?? "").trim();
+    let gib = null;
+    if (text !== "") {
+      gib = Number(text.replace(",", "."));
+      if (!Number.isInteger(gib) || gib < 2 || gib > 64) {
+        this.error = "Memoria: un entero de 2 a 64 GiB (vacío = la del orquestador)";
+        cx.notify();
+        return;
+      }
+    }
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await api(`/tickets/${encodeURIComponent(p.ticketId)}`, { method: "PATCH", body: { memory_gib: gib } });
+        notify({
+          title: gib ? `Memoria: ${gib} GiB` : "Memoria del orquestador",
+          body: p.isLive ? `${p.title}: aplicado en caliente al contenedor` : `${p.title}: se aplicará al lanzar el run`,
+          level: "success",
+        });
+        setShared(REFRESH_KEY, Date.now());
+        closeOverlay(p.overlay);
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+        this.busy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  renderMemory(p) {
+    const t = theme();
+    const gib = Number.isInteger(p.memoryGib) ? p.memoryGib : null;
+    const current = gib ? `${gib} GiB` : "la memoria del orquestador (por defecto)";
+    const presets = [2, 4, 6, 8, 12, 16, 32, 64];
+    const value = String(this.memInput.value() ?? "").trim();
+    const body = [
+      div().text_size(12).text_color(t.muted).child(`«${p.title ?? ""}» usa ahora ${current}.`),
+      p.isLive
+        ? div().text_size(11.5).text_color(t.dim).child(`El cambio se aplica en caliente al contenedor «${p.containerName ?? ""}» (docker update), sin reiniciarlo.`)
+        : div().text_size(11.5).text_color(t.dim).child("Sin run vivo: el tamaño se aplicará cuando lances el ticket."),
+      h_flex().gap(6).items_center().flex_wrap()
+        .children(presets.map((n) => this.choice(`mem-${n}`, `${n} GiB`, value === String(n), () => { this.memInput.set_value(String(n)); })))
+        .child(this.choice("mem-default", "por defecto", value === "", () => { this.memInput.set_value(""); })),
+      div().w(200).child(this.field("Memoria (GiB, 2–64)",
+        Input.new(this.memInput).h(30).px(9).rounded(UI.radius).border_1().border_color(t.input).bg(t.background).text_size(12.5), null)),
+    ];
+    return this.renderDialog("Memoria del contenedor", body, [
+      this.button("dlg-cancel", "Cerrar", "plain", () => closeOverlay(p.overlay)),
+      this.button("dlg-memory-save", this.busy ? "Guardando…" : "Guardar", "primary", (cx) => this.saveMemory(cx, p)),
+    ]);
   }
 
   openTunnels(card) {
@@ -2448,6 +2524,8 @@ export default class BondBoard extends View {
         : Input.new(this.fields.model).h(30).px(9).rounded(UI.radius).border_1().border_color(t.input).bg(t.background).text_size(12.5), e.model));
     }
     const summary = [`bondificar ${this.bondify ? "sí" : "no"}`, `Docker ${this.docker ? "sí" : "no"}`, ...(this.hostBrowser ? ["navegador del host"] : []), timeoutLabel(String(this.fields.timeout.value() ?? "").trim() || 0)];
+    const memText = String(this.fields.memory.value() ?? "").trim();
+    if (memText) summary.push(`memoria ${memText} GiB`);
     if (this.azureLoginOn && this.azureSession?.configured) summary.push("Azure sí");
     if (this.loop && this.loopAvailable()) summary.push(`loop ${this.loopUnlimited ? "sin límite" : `${String(this.fields.loopMax.value() ?? "").trim()} it.`}`);
     rows.push(h_flex().id("opts-toggle").gap(6).items_center().cursor_pointer().on_click((_e, cx) => { this.optionsOpen = !this.optionsOpen; cx.notify(); })
@@ -2458,6 +2536,7 @@ export default class BondBoard extends View {
         .child(this.loopAvailable() ? this.loopRow(e.loop) : this.loopRowDisabled())
         .child(h_flex().gap(10)
           .child(div().w(110).child(this.field("Timeout min (0 = sin)", Input.new(this.fields.timeout).h(30).px(9).rounded(UI.radius).border_1().border_color(e.timeout ? t.blocked : t.input).bg(t.background).text_size(12.5), e.timeout)))
+          .child(div().w(110).child(this.field("Memoria GiB (vacío = defecto)", Input.new(this.fields.memory).h(30).px(9).rounded(UI.radius).border_1().border_color(e.memory_gib ? t.blocked : t.input).bg(t.background).text_size(12.5), e.memory_gib)))
           .when(CONFIG.costs, (el) => el.child(div().w(110).child(this.field("Tope USD", Input.new(this.fields.budget).h(30).px(9).rounded(UI.radius).border_1().border_color(e.budget ? t.blocked : t.input).bg(t.background).text_size(12.5), e.budget)))))
         .when(this.mode !== "repo" || Boolean(this.createKind === "pr" && (this.pickedPr?.is_hub || this.pickedPrHub)), (el) => el.child(this.field("Motor de equipo", h_flex().gap(6).flex_wrap()
           .children(TEAM_ENGINES.map((en) => this.choice(`engine-${en.id}`, en.label, this.team_engine === en.id, () => { this.team_engine = en.id; }))), null)));
@@ -2644,6 +2723,8 @@ export default class BondBoard extends View {
       .when(Boolean(card.canUpgrade), (el) =>
         el.child(item(`menu-upgrade-${card.id}`, "Actualizar contenedor…", "↻", false, () => this.openUpgrade(card), true))
       )
+      // Ticket 4ba169ec: la memoria del contenedor del ticket (en caliente si hay run vivo).
+      .child(item(`menu-memory-${card.id}`, "Memoria del contenedor…", "▦", false, (cx) => this.openMemory(card)))
       .when(Boolean(card.canCancel), (el) =>
         el.child(item(`menu-cancel-${card.id}`, "Cancelar run…", "✕", true, () => this.openCancel(card), true))
       )
@@ -2655,6 +2736,7 @@ export default class BondBoard extends View {
     const t = theme();
     const p = props() ?? {};
     if (this.view === "card-menu") return this.renderCardMenu(p);
+    if (this.view === "memory") return this.renderMemory(p);
     if (this.view === "create") return this.renderCreate(p);
     if (this.view === "hub-new" || this.view === "catalog-new") return this.renderHubNew();
     if (this.view === "pick") return this.renderPick(p);

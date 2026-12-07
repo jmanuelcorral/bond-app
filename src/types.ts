@@ -91,6 +91,25 @@ export const LOOP_DEFAULT_MAX_ITERATIONS = 10;
 export const LOOP_DEFAULT_STALL_ITERATIONS = 3;
 export const LOOP_MAX_ITERATIONS_LIMIT = 1000;
 
+/** Ticket 4ba169ec: per-ticket container memory. A fixed size is at least this many GiB. */
+export const MEMORY_GIB_MIN = 2;
+/** Ceiling for a fixed size: enough for any ticket, small enough to be a guardrail. */
+export const MEMORY_GIB_MAX = 64;
+
+/**
+ * Ticket 4ba169ec: the ticket's fixed memory in GiB. `null` (the default) inherits the
+ * orchestrator's `BOND_APP_MEMORY`; a number is the whole GiB, from MEMORY_GIB_MIN to
+ * MEMORY_GIB_MAX.
+ */
+export function normalizeMemoryGib(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < MEMORY_GIB_MIN || n > MEMORY_GIB_MAX) {
+    throw new Error(`Field 'memory_gib' must be an integer from ${MEMORY_GIB_MIN} to ${MEMORY_GIB_MAX} GiB, or null to inherit the orchestrator's memory`);
+  }
+  return n;
+}
+
 export interface Ticket {
   id: string;
   title: string;
@@ -127,6 +146,8 @@ export interface Ticket {
   verify_commands: string[];
   /** P4 (D-U): auto-bondify the cloned repo if not already bondified; default true. */
   bondify: boolean;
+  /** Ticket 4ba169ec: the run container's memory in whole GiB; null = the orchestrator's default. */
+  memory_gib?: number | null;
   /** Plan bond-app-ajustes-imagen P4: Docker inside the run (privileged container); default false. */
   docker?: boolean;
   /** «Navegador del host»: the run's agents drive a Chrome on the host (its own profile) through an MCP; default false. */
@@ -175,6 +196,8 @@ export interface CreateTicketInput {
   verify_commands?: string[];
   /** P4 (D-U): auto-bondify the cloned repo if not already bondified; default true. */
   bondify?: boolean;
+  /** Ticket 4ba169ec: the run container's memory in whole GiB; omitted/null = the orchestrator's default. */
+  memory_gib?: number | null;
   /** Plan bond-app-ajustes-imagen P4: Docker inside the run (privileged container); default false. */
   docker?: boolean;
   /** «Navegador del host»; default false. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.31 — 2026-12-07
+
+### Novedades
+
+- **Memoria del contenedor por ticket.** Los tickets llevan ahora una columna `memory_gib` (entero de 2 a 64 GiB, `NULL` = la memoria del orquestador, `BOND_APP_MEMORY`): el contenedor se crea con ese tamaño al lanzar el run y el menú `⋯` de cada tarjeta del tablero añade **«Memoria del contenedor…»**, que la cambia en cualquier momento y, si hay run vivo, la aplica en caliente con `docker update --memory` sin reiniciar el contenedor. El formulario de nuevo ticket incluye el campo **«Memoria GiB»** (vacío = por defecto).
+
 ## v0.3.30 — 2026-12-04
 
 ### Novedades

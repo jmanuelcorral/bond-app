@@ -74,6 +74,7 @@ import {
   type RunTerminal,
   type RunnerImageInfo,
   type SetupState,
+  normalizeMemoryGib,
 } from '../types.ts';
 import type { AppConfig } from '../config.ts';
 
@@ -121,6 +122,14 @@ export function azureProfileWithDefault(profileText: string, subscriptionId: str
 /** The waits the loop puts the run in (loopWait): only the person ends them. */
 export function isLoopWaitReason(reason: string | null | undefined): boolean {
   return /^(gru necesita a una persona|Loop parado|Loop terminado con evaluación negativa)/.test(String(reason ?? ''));
+}
+
+/**
+ * Ticket 4ba169ec: the docker memory limit a run's container gets: the ticket's fixed size
+ * in whole GiB when it has one, the orchestrator's BOND_APP_MEMORY otherwise.
+ */
+export function ticketMemory(ticket: Pick<Ticket, 'memory_gib'>, configMemory: string): string {
+  return ticket.memory_gib ? `${ticket.memory_gib}g` : configMemory;
 }
 
 export class NotFoundError extends Error {
@@ -3535,7 +3544,7 @@ export class Orchestrator {
         image: this.config.runnerImage,
         network: networkName,
         cpus: this.config.cpus,
-        memory: this.config.memory,
+        memory: ticketMemory(ticket, this.config.memory),
         pidsLimit: this.config.pidsLimit,
         docker: ticket.docker === true,
         extraMounts,
@@ -5434,7 +5443,7 @@ export class Orchestrator {
         image: this.config.runnerImage,
         network: networkName,
         cpus: this.config.cpus,
-        memory: this.config.memory,
+        memory: ticketMemory(ticket, this.config.memory),
         pidsLimit: this.config.pidsLimit,
         extraMounts,
         docker: ticket.docker === true,
@@ -6080,6 +6089,26 @@ export class Orchestrator {
         this.cancellationRequested.delete(runId);
       }
     }
+  }
+
+  /**
+   * Ticket 4ba169ec: change a ticket's container memory (whole GiB, or null to inherit the
+   * orchestrator's BOND_APP_MEMORY). New runs pick it up at creation; a run already up gets
+   * the new limit through `docker update` without a restart.
+   */
+  async setTicketMemory(ticketId: string, memoryGib: unknown): Promise<{ ticket: Ticket; appliedTo?: string }> {
+    const gib = normalizeMemoryGib(memoryGib);
+    const ticket = this.ticketRepo.update(ticketId, { memory_gib: gib });
+    if (!ticket) {
+      throw new NotFoundError(`Ticket '${ticketId}' not found`);
+    }
+    const active = this.runRepo.listActive().find((r) => r.ticket_id === ticketId && r.container_name);
+    if (active?.container_name) {
+      // Back to inheriting: the running container goes back to the orchestrator's memory.
+      await this.dockerClient.updateContainerMemory(active.container_name, gib ? `${gib}g` : this.config.memory);
+      return { ticket, appliedTo: active.container_name };
+    }
+    return { ticket };
   }
 
   /**

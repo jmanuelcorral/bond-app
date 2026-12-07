@@ -11,6 +11,7 @@ import {
   validateVerifyCommands,
   LOOP_DEFAULT_MAX_ITERATIONS,
   LOOP_MAX_ITERATIONS_LIMIT,
+  normalizeMemoryGib,
   type TicketLoop,
   type Ticket,
   type CreateTicketInput,
@@ -261,6 +262,8 @@ export class TicketRepository {
     if (input.bondify !== undefined && typeof input.bondify !== 'boolean') {
       throw new Error("Field 'bondify' must be a boolean");
     }
+    // Ticket 4ba169ec: a fixed container memory in whole GiB (>= 2), or null to inherit.
+    const memoryGib = normalizeMemoryGib(input.memory_gib);
     const bondify = input.bondify !== false;
     if (input.docker !== undefined && typeof input.docker !== 'boolean') {
       throw new Error("Field 'docker' must be a boolean");
@@ -283,9 +286,9 @@ export class TicketRepository {
       INSERT INTO tickets (
         id, title, description, repo_url, base_branch, target_branch,
         budget_usd, timeout_minutes, agent, model, prompt, verify_commands,
-        hub_url, hub_base, repos, repo_agents, issue_url, story, source_pr_url, team_engine, bondify, docker,
+        hub_url, hub_base, repos, repo_agents, issue_url, story, source_pr_url, team_engine, bondify, memory_gib, docker,
         host_browser, compress_context, azure_login, azure_subscription, loop_enabled, loop_max_iterations, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const teamEngine = input.team_engine === 'herdr' ? 'herdr' : 'hc';
@@ -312,6 +315,7 @@ export class TicketRepository {
       sourceUrl,
       teamEngine,
       bondify ? 1 : 0,
+      memoryGib,
       input.docker === true ? 1 : 0,
       input.host_browser === true ? 1 : 0,
       input.compress_context === true ? 1 : 0,
@@ -455,6 +459,8 @@ export class TicketRepository {
     if (updates.bondify !== undefined && typeof updates.bondify !== 'boolean') {
       throw new Error("Field 'bondify' must be a boolean");
     }
+    // Ticket 4ba169ec: null clears the fixed size (back to inheriting the orchestrator's).
+    if (updates.memory_gib !== undefined) updates.memory_gib = normalizeMemoryGib(updates.memory_gib);
     if (updates.docker !== undefined && typeof updates.docker !== 'boolean') {
       throw new Error("Field 'docker' must be a boolean");
     }
@@ -479,7 +485,7 @@ export class TicketRepository {
         title = ?, description = ?, repo_url = ?, base_branch = ?, target_branch = ?,
         budget_usd = ?, timeout_minutes = ?, agent = ?, model = ?, prompt = ?,
         verify_commands = ?, hub_url = ?, hub_base = ?, repos = ?, repo_agents = ?,
-        issue_url = ?, story = ?, team_engine = ?, bondify = ?, docker = ?, host_browser = ?, compress_context = ?, azure_login = ?, azure_subscription = ?,
+        issue_url = ?, story = ?, team_engine = ?, bondify = ?, memory_gib = ?, docker = ?, host_browser = ?, compress_context = ?, azure_login = ?, azure_subscription = ?,
         loop_enabled = ?, loop_max_iterations = ?, status = ?, updated_at = ?
       WHERE id = ?
     `);
@@ -504,6 +510,7 @@ export class TicketRepository {
       merged.story ?? null,
       merged.team_engine === 'herdr' ? 'herdr' : 'hc',
       merged.bondify ? 1 : 0,
+      merged.memory_gib ?? null,
       merged.docker ? 1 : 0,
       merged.host_browser ? 1 : 0,
       merged.compress_context ? 1 : 0,
@@ -555,6 +562,7 @@ export class TicketRepository {
       verify_commands: parseVerifyCommands(row.verify_commands),
       team_engine: (row.team_engine === 'hc' ? 'hc' : 'herdr') as 'hc' | 'herdr',
       bondify: row.bondify !== null && row.bondify !== undefined ? Number(row.bondify) !== 0 : true,
+      memory_gib: row.memory_gib === null || row.memory_gib === undefined ? null : Number(row.memory_gib),
       docker: Number(row.docker ?? 0) !== 0,
       host_browser: Number(row.host_browser ?? 0) !== 0,
       compress_context: Number(row.compress_context ?? 0) !== 0,

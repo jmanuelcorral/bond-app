@@ -463,6 +463,14 @@ export class DockerClient {
     await execFileAsync('docker', ['start', containerName]);
   }
 
+  /**
+   * Ticket 4ba169ec: change a running container's memory limit without restarting it
+   * (`docker update` takes any value, up or down; the kernel enforces the new ceiling).
+   */
+  async updateContainerMemory(containerName: string, memory: string): Promise<void> {
+    await execFileAsync('docker', ['update', `--memory=${memory}`, containerName]);
+  }
+
   async readArchive(containerName: string, targetPath: string, user = 'runner'): Promise<Buffer | null> {
     const check = await this.exec(containerName, ['test', '-e', targetPath], user, 10_000);
     if (check.exitCode !== 0) return null;

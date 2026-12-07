@@ -521,7 +521,14 @@ export function createServer(orchestrator: Orchestrator, hooks: ServerHooks = {}
           }
           try {
             await orchestrator.refreshImageAgents();
-            const updated = orchestrator.ticketRepo.update(ticketId, body);
+            // Ticket 4ba169ec: memory_gib goes through setTicketMemory so a run already up
+            // also gets the new limit live (docker update, no restart).
+            const { memory_gib: memoryGib, ...rest } = (body ?? {}) as Record<string, unknown>;
+            let updated = orchestrator.ticketRepo.update(ticketId, rest as Parameters<typeof orchestrator.ticketRepo.update>[1]);
+            if (memoryGib !== undefined && updated) {
+              await orchestrator.setTicketMemory(ticketId, memoryGib);
+              updated = orchestrator.ticketRepo.get(ticketId);
+            }
             if (!updated) {
               sendJson(404, { error: 'Ticket not found' });
               return;
